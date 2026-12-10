@@ -1,5 +1,7 @@
 # Jim Weng Wah — automation demos
 
+Public portfolio: https://github.com/newfireice-cyber/jim_automation_demo
+
 Three portfolio projects for a Malaysia-based freelance automation engineer. Each folder is a demo a client can read, run, and talk through on Upwork or Fiverr. The shops are fictional. There are no real customer records and no secrets: every credential is a placeholder, with a `.env.example` where a live demo needs one.
 
 ## WhatsApp FAQ and order bot
