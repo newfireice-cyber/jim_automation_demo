@@ -1,0 +1,10 @@
+{
+  "name": "whatsapp-n8n-bot",
+  "private": true,
+  "description": "Demo n8n workflow: WhatsApp FAQ and orders for the fictional shop Kedai Runcit Pak Ali.",
+  "scripts": {
+    "test": "node --test",
+    "build": "node scripts/build-workflow.js",
+    "simulate": "node scripts/simulate.js"
+  }
+}

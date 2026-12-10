@@ -1,0 +1,39 @@
+# Local n8n for the Kedai Runcit Pak Ali demo.
+# Pinned to 3.5.5 so the node versions in the workflow JSON match a real release.
+# From this folder: cp .env.example .env && docker compose up
+# Then open http://localhost:5678 and import workflow/kedai-pak-ali-whatsapp.json
+
+services:
+  n8n:
+    image: n8nio/n8n:3.5.5
+    ports:
+      - "5678:5678"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      GENERIC_TIMEZONE: Asia/Kuala_Lumpur
+      TZ: Asia/Kuala_Lumpur
+      N8N_HOST: localhost
+      N8N_PORT: 5678
+      N8N_PROTOCOL: http
+      # Production webhook URLs are built from this. Put your public https origin
+      # here when Meta must reach the instance. localhost is only for the editor.
+      WEBHOOK_URL: ${WEBHOOK_URL:-http://localhost:5678/}
+      # Code and HTTP nodes read $env.* . n8n blocks that unless this is false.
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-local-dev-encryption-key-change-me}
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-replace-with-whatsapp-token}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-replace-with-phone-number-id}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-replace-with-a-verify-token-you-invent}
+      WHATSAPP_GRAPH_VERSION: ${WHATSAPP_GRAPH_VERSION:-v27.0}
+      OWNER_WHATSAPP_E164: ${OWNER_WHATSAPP_E164:-60000000000}
+      GOOGLE_SHEET_ID: ${GOOGLE_SHEET_ID:-replace-with-spreadsheet-id}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-replace-with-openai-api-key}
+      OPENAI_MODEL: ${OPENAI_MODEL:-replace-with-your-model}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1/chat/completions}
+    volumes:
+      - n8n_data:/home/node/.n8n
+
+volumes:
+  n8n_data:

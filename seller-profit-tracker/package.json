@@ -1,0 +1,8 @@
+{
+  "name": "seller-profit-tracker",
+  "private": true,
+  "description": "Demo Google Sheets template: Shopee and TikTok Shop profit for the fictional seller Rumah Kecil Studio.",
+  "scripts": {
+    "test": "node --test"
+  }
+}

@@ -1,0 +1,26 @@
+# Copy to config.yaml. URLs use example.invalid so a trial run cannot hit a real shop.
+# Prices and shops are fictional. Fee-like numbers here are your alert
+# thresholds, not marketplace rates.
+
+currency: MYR
+database: data/prices.sqlite
+timeout_seconds: 20
+user_agent: "PriceMonitorDemo/1.0 (portfolio sample)"
+
+products:
+  - id: suria-desk-lamp
+    name: Suria Desk Lamp
+    shop: Kedai Lampu Suria
+    url: https://example.invalid/kedai-lampu-suria/desk-lamp
+    selector: ".price"
+    threshold_price: "99.00"
+    drop_percent: "10"
+
+  - id: harmoni-kettle
+    name: Harmoni Electric Kettle
+    shop: Pasar Mini Harmoni
+    url: https://example.invalid/pasar-mini-harmoni/kettle
+    selector: "[data-price]"
+    attribute: data-price
+    threshold_price: "45.00"
+    drop_percent: "15"

@@ -1,0 +1,35 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "WHATSAPP_BUSINESS_ACCOUNT_ID",
+      "changes": [
+        {
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": {
+              "display_phone_number": "60000000099",
+              "phone_number_id": "PHONE_NUMBER_ID"
+            },
+            "contacts": [
+              {
+                "profile": { "name": "John Tan" },
+                "wa_id": "60000000011"
+              }
+            ],
+            "messages": [
+              {
+                "from": "60000000011",
+                "id": "wamid.DEMO_UNKNOWN_EN",
+                "timestamp": "1765332000",
+                "text": { "body": "Do you sell fresh coconut on Sundays?" },
+                "type": "text"
+              }
+            ]
+          },
+          "field": "messages"
+        }
+      ]
+    }
+  ]
+}

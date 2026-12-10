@@ -1,0 +1,27 @@
+# Offline demo. `fixture` reads saved HTML and does not fetch the URL.
+# Delete fixture (or copy config.example.yaml) when you point url at a real page.
+
+currency: MYR
+database: data/prices.sqlite
+timeout_seconds: 20
+user_agent: "PriceMonitorDemo/1.0 (portfolio sample)"
+
+products:
+  - id: suria-desk-lamp
+    name: Suria Desk Lamp
+    shop: Kedai Lampu Suria
+    url: https://example.invalid/kedai-lampu-suria/desk-lamp
+    selector: ".price"
+    threshold_price: "99.00"
+    drop_percent: "10"
+    fixture: samples/kedai-lampu-suria.html
+
+  - id: harmoni-kettle
+    name: Harmoni Electric Kettle
+    shop: Pasar Mini Harmoni
+    url: https://example.invalid/pasar-mini-harmoni/kettle
+    selector: "[data-price]"
+    attribute: data-price
+    threshold_price: "45.00"
+    drop_percent: "15"
+    fixture: samples/pasar-mini-harmoni.html

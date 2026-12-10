@@ -1,0 +1,5 @@
+{
+  "hub.mode": "subscribe",
+  "hub.verify_token": "replace-with-a-verify-token-you-invent",
+  "hub.challenge": "1234567890"
+}

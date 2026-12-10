@@ -1,0 +1,826 @@
+{
+  "name": "Kedai Runcit Pak Ali — WhatsApp FAQ and orders",
+  "nodes": [
+    {
+      "parameters": {
+        "multipleMethods": false,
+        "httpMethod": "GET",
+        "path": "pak-ali-whatsapp",
+        "authentication": "none",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "11111111-1111-4111-8111-111111111101",
+      "name": "WhatsApp verify",
+      "webhookId": "22222222-2222-4222-8222-222222222201",
+      "notes": "Meta calls this once when you save the callback URL. The body of the response must be hub.challenge.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "/**\n * Kedai Runcit Pak Ali — WhatsApp routing.\n *\n * This file is the source of truth. scripts/build-workflow.js copies it into\n * the n8n Code nodes so the imported workflow does not depend on this folder.\n * Keep the behaviour here, then rebuild the workflow JSON.\n *\n * Money is rounded to the nearest sen on each line and again on the total,\n * which is the same rule a cashier would use. Quantities are whole packs the\n * customer typed next to the product (\"2 rice\", \"米 x2\"), capped at 99 so a\n * postcode or a year cannot become a quantity.\n */\n\nconst LOGIC_VERSION = '1';\n\nconst CATALOG = {\n  \"shop\": {\n    \"name\": \"Kedai Runcit Pak Ali\",\n    \"address\": \"18, Jalan Merdeka, Taman Sentosa, 43000 Kajang, Selangor\",\n    \"hours\": {\n      \"en\": \"Every day, 8:00am–9:00pm\",\n      \"ms\": \"Setiap hari, 8:00 pagi–9:00 malam\",\n      \"zh\": \"每天上午 8:00 至晚上 9:00\"\n    }\n  },\n  \"products\": [\n    {\n      \"sku\": \"RICE5\",\n      \"price\": 28.9,\n      \"name\": {\n        \"en\": \"Rambutan Brand Rice 5kg\",\n        \"ms\": \"Beras Cap Rambutan 5kg\",\n        \"zh\": \"红毛丹牌米 5公斤\"\n      },\n      \"aliases\": [\"beras\", \"rice\", \"红毛丹\", \"大米\", \"米\"]\n    },\n    {\n      \"sku\": \"OIL2\",\n      \"price\": 16.5,\n      \"name\": {\n        \"en\": \"Cooking Oil 2L\",\n        \"ms\": \"Minyak Masak 2L\",\n        \"zh\": \"食油 2升\"\n      },\n      \"aliases\": [\"minyak masak\", \"minyak\", \"cooking oil\", \"食油\"]\n    },\n    {\n      \"sku\": \"SUGAR1\",\n      \"price\": 3.2,\n      \"name\": {\n        \"en\": \"Sugar 1kg\",\n        \"ms\": \"Gula 1kg\",\n        \"zh\": \"砂糖 1公斤\"\n      },\n      \"aliases\": [\"gula\", \"sugar\", \"砂糖\", \"糖\"]\n    },\n    {\n      \"sku\": \"MILO1\",\n      \"price\": 18.9,\n      \"name\": {\n        \"en\": \"Milo 1kg\",\n        \"ms\": \"Milo 1kg\",\n        \"zh\": \"美禄 1公斤\"\n      },\n      \"aliases\": [\"milo\", \"美禄\"]\n    },\n    {\n      \"sku\": \"EGG10\",\n      \"price\": 7.8,\n      \"name\": {\n        \"en\": \"Grade A Eggs (10)\",\n        \"ms\": \"Telur Gred A (10 biji)\",\n        \"zh\": \"A级鸡蛋（10粒）\"\n      },\n      \"aliases\": [\"telur\", \"eggs\", \"egg\", \"鸡蛋\"]\n    },\n    {\n      \"sku\": \"MAGGI5\",\n      \"price\": 6.5,\n      \"name\": {\n        \"en\": \"Maggi Curry (5 packs)\",\n        \"ms\": \"Maggi Kari (5 bungkus)\",\n        \"zh\": \"咖喱美极面（5包）\"\n      },\n      \"aliases\": [\"maggi\", \"美极\"]\n    },\n    {\n      \"sku\": \"WATER6\",\n      \"price\": 8.4,\n      \"name\": {\n        \"en\": \"Mineral Water 1.5L (6 bottles)\",\n        \"ms\": \"Air Mineral 1.5L (6 botol)\",\n        \"zh\": \"矿泉水 1.5升（6瓶）\"\n      },\n      \"aliases\": [\"air mineral\", \"mineral water\", \"矿泉水\"]\n    }\n  ]\n};\n\nconst HOURS_RE = /opening hours|what time|business hours|\\bopen\\b|\\bclose\\b|\\bbuka\\b|\\btutup\\b|waktu|operasi|营业|开门|几点|营业时间/;\nconst LOCATION_RE = /where\\b|address|location|\\blokasi\\b|\\balamat\\b|di mana|dimana|地址|在哪|怎么去/;\nconst PRICE_RE = /price list|prices|\\bprice\\b|how much|\\bmenu\\b|\\bharga\\b|\\bberapa\\b|senarai|价格|多少钱|价目|价钱|菜单/;\nconst BUY_RE = /\\b(order|buy|beli)\\b|\\bnak\\b|\\bmahu\\b|\\bi want\\b|我要|想买|订购/;\nconst GREETING_RE = /^(hi|hello|hey|hai|helo|你好|您好|嗨|help|bantuan)(\\b|!|\\s|$)/i;\n\nconst BM_WORDS = [\n  'saya', 'nak', 'mahu', 'boleh', 'berapa', 'harga', 'kedai', 'lokasi',\n  'alamat', 'buka', 'tutup', 'pagi', 'malam', 'senarai', 'terima kasih',\n  'esok', 'barang', 'pesanan', 'sila', 'tidak', 'bila', 'di mana', 'dimana',\n  'minggu', 'hari',\n];\n\n/**\n * WhatsApp sends the business payload at the top level. n8n's Webhook node\n * wraps that payload as { headers, params, query, body }. Accept both.\n */\nfunction unwrapWhatsapp(payload) {\n  if (!payload || typeof payload !== 'object') return null;\n  if (payload.body && typeof payload.body === 'object' && (payload.body.entry || payload.body.object)) {\n    return payload.body;\n  }\n  return payload;\n}\n\nfunction extractInbound(body) {\n  const value = body && body.entry && body.entry[0]\n    && body.entry[0].changes && body.entry[0].changes[0]\n    && body.entry[0].changes[0].value;\n  if (!value) return { kind: 'empty' };\n  const message = value.messages && value.messages[0];\n  if (!message) return { kind: 'status' };\n  const contact = (value.contacts && value.contacts[0]) || {};\n  const profile = contact.profile || {};\n  return {\n    kind: 'message',\n    type: message.type || '',\n    text: message.type === 'text' && message.text ? String(message.text.body || '') : '',\n    waId: String(message.from || ''),\n    name: String(profile.name || ''),\n  };\n}\n\nfunction detectLanguage(text) {\n  if (/[\\u3400-\\u9fff]/.test(text)) return 'zh';\n  const lowered = String(text || '').toLowerCase();\n  for (let i = 0; i < BM_WORDS.length; i += 1) {\n    const word = BM_WORDS[i];\n    if (word.indexOf(' ') >= 0) {\n      if (lowered.indexOf(word) >= 0) return 'ms';\n      continue;\n    }\n    const re = new RegExp('(^|[^a-z])' + word.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&') + '([^a-z]|$)', 'i');\n    if (re.test(lowered)) return 'ms';\n  }\n  return 'en';\n}\n\nfunction escapeRegExp(value) {\n  return value.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');\n}\n\nfunction aliasIndex(text, alias) {\n  if (/[\\u3400-\\u9fff]/.test(alias)) {\n    return text.indexOf(alias);\n  }\n  const re = new RegExp('(^|[^a-z0-9])(' + escapeRegExp(alias) + ')([^a-z0-9]|$)', 'i');\n  const match = re.exec(text);\n  if (!match) return -1;\n  return match.index + match[1].length;\n}\n\nfunction qtyNear(text, index, aliasLength) {\n  const before = text.slice(Math.max(0, index - 12), index);\n  const befores = before.match(/\\d+/g);\n  if (befores && befores.length) {\n    const n = parseInt(befores[befores.length - 1], 10);\n    if (n >= 1 && n <= 99) return n;\n  }\n  const after = text.slice(index + aliasLength, index + aliasLength + 8);\n  const times = after.match(/^\\s*[x×]\\s*(\\d{1,2})\\b/i);\n  if (times) {\n    const n = parseInt(times[1], 10);\n    if (n >= 1 && n <= 99) return n;\n  }\n  return null;\n}\n\nfunction money(amount) {\n  return Math.round((Number(amount) + Number.EPSILON) * 100) / 100;\n}\n\nfunction formatRm(amount) {\n  return 'RM ' + money(amount).toFixed(2);\n}\n\n/**\n * One hit per SKU: the longest alias wins, so \"minyak masak\" beats \"minyak\"\n * and \"air mineral\" is not confused with a shorter token. The number written\n * immediately before the product, or \"x2\" immediately after it, is the quantity.\n */\nfunction parseOrder(text) {\n  const source = String(text || '');\n  const hits = [];\n  CATALOG.products.forEach(function (product) {\n    let best = null;\n    product.aliases.forEach(function (alias) {\n      const index = aliasIndex(source, alias);\n      if (index < 0) return;\n      const candidate = {\n        product: product,\n        alias: alias,\n        index: index,\n        qty: qtyNear(source, index, alias.length),\n      };\n      if (!best || alias.length > best.alias.length || (alias.length === best.alias.length && index < best.index)) {\n        best = candidate;\n      }\n    });\n    if (best) hits.push(best);\n  });\n  hits.sort(function (a, b) { return a.index - b.index; });\n  return hits.map(function (hit) {\n    const qty = hit.qty || 1;\n    return {\n      sku: hit.product.sku,\n      qty: qty,\n      qtyExplicit: hit.qty != null,\n      unitPrice: hit.product.price,\n      name: hit.product.name,\n      lineTotal: money(hit.product.price * qty),\n    };\n  });\n}\n\nfunction detectFaqTopic(text) {\n  const source = String(text || '').trim();\n  const lowered = source.toLowerCase();\n  if (HOURS_RE.test(lowered) || HOURS_RE.test(source)) return 'hours';\n  if (LOCATION_RE.test(lowered) || LOCATION_RE.test(source)) return 'location';\n  if (PRICE_RE.test(lowered) || PRICE_RE.test(source)) return 'prices';\n  if (GREETING_RE.test(source)) return 'help';\n  return null;\n}\n\nfunction isBuying(text) {\n  const source = String(text || '');\n  return BUY_RE.test(source) || BUY_RE.test(source.toLowerCase());\n}\n\nfunction classify(text) {\n  const items = parseOrder(text);\n  const topic = detectFaqTopic(text);\n  const buying = isBuying(text);\n  if (topic && !(buying && items.length)) {\n    return { intent: 'faq', topic: topic, items: items };\n  }\n  const explicit = items.filter(function (item) { return item.qtyExplicit; });\n  if (items.length && (buying || explicit.length)) {\n    return { intent: 'order', topic: null, items: items };\n  }\n  if (items.length === 1 && !buying) {\n    return { intent: 'faq', topic: 'prices', items: items };\n  }\n  return { intent: 'ai', topic: null, items: [] };\n}\n\nfunction productLine(item, language) {\n  const name = item.name[language] || item.name.en;\n  return item.qty + ' x ' + name + ' — ' + formatRm(item.lineTotal);\n}\n\nfunction priceList(language, onlyItems) {\n  const rows = (onlyItems && onlyItems.length ? onlyItems : CATALOG.products.map(function (product) {\n    return { qty: 1, name: product.name, unitPrice: product.price, lineTotal: product.price, sku: product.sku };\n  })).map(function (item) {\n    const name = item.name[language] || item.name.en;\n    const price = item.unitPrice != null ? item.unitPrice : item.lineTotal;\n    return '- ' + name + ' — ' + formatRm(price);\n  });\n  return rows.join('\\n');\n}\n\nfunction replyFor(language, topic, items) {\n  const shop = CATALOG.shop;\n  const highlighted = (items || []).filter(function (item) { return item && item.name; });\n  if (language === 'ms') {\n    if (topic === 'hours') {\n      return shop.name + ' buka ' + shop.hours.ms + '.\\n\\nHantar \"menu\" untuk senarai harga, atau pesanan seperti \"2 beras dan 1 minyak masak\".';\n    }\n    if (topic === 'location') {\n      return shop.name + '\\n' + shop.address + '\\n\\nWaktu operasi: ' + shop.hours.ms + '.';\n    }\n    if (topic === 'prices') {\n      const lead = highlighted.length\n        ? 'Harga yang anda tanya:\\n' + priceList('ms', highlighted) + '\\n\\nSenarai penuh:\\n'\n        : 'Senarai harga ' + shop.name + ':\\n';\n      return lead + priceList('ms') + '\\n\\nUntuk pesan, hantar kuantiti dan barang. Contoh: \"2 beras dan 1 minyak masak\".';\n    }\n    return 'Hai, ini ' + shop.name + '. Tanya waktu operasi, alamat, atau senarai harga. Untuk pesan, hantar contoh: \"2 beras dan 1 minyak masak\".';\n  }\n  if (language === 'zh') {\n    if (topic === 'hours') {\n      return shop.name + ' 的营业时间是' + shop.hours.zh + '。\\n\\n发送“菜单”查看价目，或发送订单，例如“2包米和1瓶食油”。';\n    }\n    if (topic === 'location') {\n      return shop.name + '\\n地址：' + shop.address + '\\n营业时间：' + shop.hours.zh + '。';\n    }\n    if (topic === 'prices') {\n      const lead = highlighted.length\n        ? '您询问的价格：\\n' + priceList('zh', highlighted) + '\\n\\n全部价目：\\n'\n        : shop.name + ' 价目表：\\n';\n      return lead + priceList('zh') + '\\n\\n下单请发送数量和商品，例如“2包米和1瓶食油”。';\n    }\n    return '您好，这里是 ' + shop.name + '。可以询问营业时间、地址或价目，也可以这样下单：“2包米和1瓶食油”。';\n  }\n  if (topic === 'hours') {\n    return shop.name + ' is open ' + shop.hours.en + '.\\n\\nReply \"menu\" for the price list, or send an order like \"2 rice and 1 cooking oil\".';\n  }\n  if (topic === 'location') {\n    return shop.name + '\\n' + shop.address + '\\n\\nOpening hours: ' + shop.hours.en + '.';\n  }\n  if (topic === 'prices') {\n    const lead = highlighted.length\n      ? 'Price you asked about:\\n' + priceList('en', highlighted) + '\\n\\nFull price list:\\n'\n      : 'Price list for ' + shop.name + ':\\n';\n    return lead + priceList('en') + '\\n\\nTo order, send a quantity and the product. Example: \"2 rice and 1 cooking oil\".';\n  }\n  return 'Hi, this is ' + shop.name + '. Ask for opening hours, the address, or the price list. To order, send something like \"2 rice and 1 cooking oil\".';\n}\n\nfunction nonTextReply() {\n  return 'Please send a text message.\\nSila hantar mesej teks.\\n请发送文字消息。';\n}\n\nfunction fallbackReply(language) {\n  if (language === 'ms') {\n    return 'Saya boleh bantu dengan waktu operasi, alamat kedai, senarai harga, dan pesanan ringkas. Sila cuba salah satu, atau hantar \"menu\".';\n  }\n  if (language === 'zh') {\n    return '我可以回答营业时间、地址和价目，也可以帮您下简单的订单。请换个说法，或发送“菜单”。';\n  }\n  return 'I can help with opening hours, the shop address, the price list, and simple orders. Please try one of those, or send \"menu\".';\n}\n\nfunction orderReply(language, items) {\n  const lines = items.map(function (item) { return productLine(item, language); });\n  const total = money(items.reduce(function (sum, item) { return sum + item.lineTotal; }, 0));\n  if (language === 'ms') {\n    return 'Pesanan diterima untuk ' + CATALOG.shop.name + ':\\n' + lines.join('\\n') + '\\nJumlah: ' + formatRm(total) + '\\nKami akan sahkan pesanan ini sebentar lagi. Terima kasih.';\n  }\n  if (language === 'zh') {\n    return '已收到 ' + CATALOG.shop.name + ' 的订单：\\n' + lines.join('\\n') + '\\n合计：' + formatRm(total) + '\\n我们稍后向您确认。谢谢。';\n  }\n  return 'Order received for ' + CATALOG.shop.name + ':\\n' + lines.join('\\n') + '\\nTotal: ' + formatRm(total) + '\\nWe will confirm this order shortly. Thank you.';\n}\n\nfunction englishSummary(items) {\n  return items.map(function (item) {\n    return item.qty + ' x ' + item.name.en + ' @ ' + formatRm(item.unitPrice) + ' = ' + formatRm(item.lineTotal);\n  }).join('; ');\n}\n\nfunction buildSystemPrompt() {\n  const shop = CATALOG.shop;\n  const lines = [\n    'You are the WhatsApp assistant for ' + shop.name + ', a neighbourhood grocer in Kajang, Selangor, Malaysia.',\n    'Answer only with the facts in this brief. If the answer is not here, say you will ask Pak Ali to confirm. Do not invent prices, hours, addresses, or stock.',\n    'Reply in the same language the customer used: English, Bahasa Malaysia, or Mandarin. Keep the reply under 120 words.',\n    'Shop: ' + shop.name,\n    'Address: ' + shop.address,\n    'Hours (English): ' + shop.hours.en,\n    'Hours (Bahasa Malaysia): ' + shop.hours.ms,\n    'Hours (Mandarin): ' + shop.hours.zh,\n    'Price list:',\n  ];\n  CATALOG.products.forEach(function (product) {\n    lines.push('- ' + product.name.en + ' / ' + product.name.ms + ' / ' + product.name.zh + ' — ' + formatRm(product.price));\n  });\n  lines.push('Simple orders are taken by a separate step. If the customer is trying to buy, ask them to send a quantity and a product, for example \"2 rice and 1 cooking oil\".');\n  return lines.join('\\n');\n}\n\nfunction buildTextMessage(to, body) {\n  return {\n    messaging_product: 'whatsapp',\n    recipient_type: 'individual',\n    to: String(to || ''),\n    type: 'text',\n    text: { preview_url: false, body: String(body || '') },\n  };\n}\n\nfunction ownerText(decision) {\n  return [\n    'New WhatsApp order — ' + CATALOG.shop.name,\n    'Customer: ' + (decision.customer_name || 'Unknown') + ' (' + decision.customer_wa + ')',\n    'Language: ' + decision.language,\n    decision.items,\n    'Total: RM ' + decision.total_rm,\n    'Message: ' + decision.raw_message,\n  ].join('\\n');\n}\n\nfunction emptyDecision(partial) {\n  return Object.assign({\n    intent: 'ignore',\n    language: 'en',\n    reply: '',\n    waId: '',\n    customer_name: '',\n    customer_wa: '',\n    raw_message: '',\n    items: '',\n    total_rm: '',\n    timestamp: '',\n    status: '',\n    ownerReady: 'no',\n    graphUrl: '',\n    whatsappBody: null,\n    ownerBody: null,\n    llmUrl: '',\n    llmBody: null,\n    systemPrompt: '',\n  }, partial || {});\n}\n\n/**\n * @param {object} payload WhatsApp Cloud API body, or an n8n webhook item.\n * @param {object} [options]\n * @param {string} [options.nowIso]\n * @param {string} [options.ownerWa] digits only, no plus sign\n * @param {string} [options.phoneNumberId]\n * @param {string} [options.graphVersion] Graph API version, default v27.0\n * @param {string} [options.openAiModel]\n * @param {string} [options.openAiBaseUrl]\n */\nfunction handleIncoming(payload, options) {\n  const opts = options || {};\n  const nowIso = opts.nowIso || new Date().toISOString();\n  const graphVersion = opts.graphVersion || 'v27.0';\n  const phoneNumberId = opts.phoneNumberId || '';\n  const graphUrl = 'https://graph.facebook.com/' + graphVersion + '/' + (phoneNumberId || 'PHONE_NUMBER_ID') + '/messages';\n  const ownerWa = String(opts.ownerWa || '').replace(/[^\\d]/g, '');\n  const inbound = extractInbound(unwrapWhatsapp(payload));\n\n  if (!inbound || inbound.kind !== 'message') {\n    return emptyDecision({ timestamp: nowIso, graphUrl: graphUrl });\n  }\n\n  const base = {\n    timestamp: nowIso,\n    waId: inbound.waId,\n    customer_name: inbound.name,\n    customer_wa: inbound.waId,\n    graphUrl: graphUrl,\n    ownerReady: ownerWa ? 'yes' : 'no',\n    status: 'new',\n  };\n\n  if (inbound.type !== 'text' || !String(inbound.text || '').trim()) {\n    const reply = nonTextReply();\n    return emptyDecision(Object.assign(base, {\n      intent: 'faq',\n      language: 'en',\n      reply: reply,\n      raw_message: '',\n      whatsappBody: buildTextMessage(inbound.waId, reply),\n    }));\n  }\n\n  const text = inbound.text.trim();\n  const language = detectLanguage(text);\n  const decision = classify(text);\n  const systemPrompt = buildSystemPrompt();\n  let reply = '';\n  let summary = '';\n  let total = '';\n\n  if (decision.intent === 'order') {\n    reply = orderReply(language, decision.items);\n    summary = englishSummary(decision.items);\n    total = money(decision.items.reduce(function (sum, item) { return sum + item.lineTotal; }, 0)).toFixed(2);\n  } else if (decision.intent === 'faq') {\n    reply = replyFor(language, decision.topic, decision.items);\n  } else {\n    reply = '';\n  }\n\n  const customerBody = reply ? buildTextMessage(inbound.waId, reply) : null;\n  const ownerMessage = decision.intent === 'order'\n    ? ownerText({\n      customer_name: inbound.name,\n      customer_wa: inbound.waId,\n      language: language,\n      items: summary,\n      total_rm: total,\n      raw_message: text,\n    })\n    : '';\n\n  return emptyDecision(Object.assign(base, {\n    intent: decision.intent,\n    language: language,\n    reply: reply,\n    raw_message: text,\n    items: summary,\n    total_rm: total,\n    whatsappBody: customerBody,\n    ownerBody: ownerMessage ? buildTextMessage(ownerWa, ownerMessage) : null,\n    llmUrl: opts.openAiBaseUrl || 'https://api.openai.com/v1/chat/completions',\n    llmBody: {\n      model: opts.openAiModel || 'replace-with-your-model',\n      temperature: 0.2,\n      messages: [\n        { role: 'system', content: systemPrompt },\n        { role: 'user', content: text },\n      ],\n    },\n    systemPrompt: systemPrompt,\n    fallbackReply: fallbackReply(language),\n  }));\n}\n\n/**\n * Meta's webhook verification is a GET with hub.mode, hub.verify_token and\n * hub.challenge. The response body must be the challenge, nothing else.\n * Query parsers sometimes leave the dots in the key (\"hub.mode\") and\n * sometimes nest them. Accept both.\n */\nfunction checkVerify(query, expectedToken) {\n  const q = query || {};\n  const nested = q.hub && typeof q.hub === 'object' ? q.hub : {};\n  const mode = q['hub.mode'] || nested.mode || '';\n  const token = q['hub.verify_token'] || nested.verify_token || '';\n  const challenge = q['hub.challenge'] || nested.challenge || '';\n  const expected = String(expectedToken || '');\n  const ok = mode === 'subscribe' && expected.length > 0 && String(token) === expected && String(challenge).length > 0;\n  return {\n    ok: ok ? 'yes' : 'no',\n    challenge: ok ? String(challenge) : '',\n  };\n}\n\n/**\n * Pull the assistant text out of an OpenAI-compatible chat completion.\n * Returns '' when the call failed or the shape is unexpected, so the\n * workflow can send the canned fallback instead of an empty bubble.\n */\nfunction readLlmContent(httpJson) {\n  if (!httpJson || typeof httpJson !== 'object') return '';\n  if (httpJson.error) return '';\n  const choice = httpJson.choices && httpJson.choices[0];\n  const message = choice && choice.message;\n  const content = message && message.content;\n  if (typeof content !== 'string') return '';\n  const trimmed = content.trim();\n  if (!trimmed) return '';\n  return trimmed.slice(0, 3500);\n}\n\nconst query = ($input.first().json && $input.first().json.query) || {};\nconst result = checkVerify(query, $env.WHATSAPP_VERIFY_TOKEN || '');\nreturn [{ json: result }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        280,
+        0
+      ],
+      "id": "11111111-1111-4111-8111-111111111102",
+      "name": "Check verify token",
+      "notes": "Compares hub.verify_token with WHATSAPP_VERIFY_TOKEN. A blank expected token never matches.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": ""
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "yes",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        560,
+        0
+      ],
+      "id": "11111111-1111-4111-8111-111111111103",
+      "name": "Verify token ok?",
+      "notes": "True returns the challenge. False returns 403 so a wrong token is not accepted.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.challenge }}",
+        "options": {
+          "responseCode": 200,
+          "enableStreaming": false,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/plain"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        860,
+        -80
+      ],
+      "id": "11111111-1111-4111-8111-111111111104",
+      "name": "Reply challenge",
+      "notes": "Plain text, not JSON. Meta rejects a quoted challenge.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "forbidden",
+        "options": {
+          "responseCode": 403,
+          "enableStreaming": false,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/plain"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        860,
+        100
+      ],
+      "id": "11111111-1111-4111-8111-111111111105",
+      "name": "Reply forbidden",
+      "notes": "Wrong verify token.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "multipleMethods": false,
+        "httpMethod": "POST",
+        "path": "pak-ali-whatsapp",
+        "authentication": "none",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        360
+      ],
+      "id": "11111111-1111-4111-8111-111111111106",
+      "name": "WhatsApp inbound",
+      "webhookId": "22222222-2222-4222-8222-222222222202",
+      "notes": "Customer messages and delivery statuses. Same path as the verify webhook, POST instead of GET.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "ok",
+        "options": {
+          "responseCode": 200,
+          "enableStreaming": false,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/plain"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        280,
+        360
+      ],
+      "id": "11111111-1111-4111-8111-111111111107",
+      "name": "Acknowledge webhook",
+      "notes": "Returns HTTP 200 before Google Sheets or the LLM, so Meta does not retry the delivery.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "/**\n * Kedai Runcit Pak Ali — WhatsApp routing.\n *\n * This file is the source of truth. scripts/build-workflow.js copies it into\n * the n8n Code nodes so the imported workflow does not depend on this folder.\n * Keep the behaviour here, then rebuild the workflow JSON.\n *\n * Money is rounded to the nearest sen on each line and again on the total,\n * which is the same rule a cashier would use. Quantities are whole packs the\n * customer typed next to the product (\"2 rice\", \"米 x2\"), capped at 99 so a\n * postcode or a year cannot become a quantity.\n */\n\nconst LOGIC_VERSION = '1';\n\nconst CATALOG = {\n  \"shop\": {\n    \"name\": \"Kedai Runcit Pak Ali\",\n    \"address\": \"18, Jalan Merdeka, Taman Sentosa, 43000 Kajang, Selangor\",\n    \"hours\": {\n      \"en\": \"Every day, 8:00am–9:00pm\",\n      \"ms\": \"Setiap hari, 8:00 pagi–9:00 malam\",\n      \"zh\": \"每天上午 8:00 至晚上 9:00\"\n    }\n  },\n  \"products\": [\n    {\n      \"sku\": \"RICE5\",\n      \"price\": 28.9,\n      \"name\": {\n        \"en\": \"Rambutan Brand Rice 5kg\",\n        \"ms\": \"Beras Cap Rambutan 5kg\",\n        \"zh\": \"红毛丹牌米 5公斤\"\n      },\n      \"aliases\": [\"beras\", \"rice\", \"红毛丹\", \"大米\", \"米\"]\n    },\n    {\n      \"sku\": \"OIL2\",\n      \"price\": 16.5,\n      \"name\": {\n        \"en\": \"Cooking Oil 2L\",\n        \"ms\": \"Minyak Masak 2L\",\n        \"zh\": \"食油 2升\"\n      },\n      \"aliases\": [\"minyak masak\", \"minyak\", \"cooking oil\", \"食油\"]\n    },\n    {\n      \"sku\": \"SUGAR1\",\n      \"price\": 3.2,\n      \"name\": {\n        \"en\": \"Sugar 1kg\",\n        \"ms\": \"Gula 1kg\",\n        \"zh\": \"砂糖 1公斤\"\n      },\n      \"aliases\": [\"gula\", \"sugar\", \"砂糖\", \"糖\"]\n    },\n    {\n      \"sku\": \"MILO1\",\n      \"price\": 18.9,\n      \"name\": {\n        \"en\": \"Milo 1kg\",\n        \"ms\": \"Milo 1kg\",\n        \"zh\": \"美禄 1公斤\"\n      },\n      \"aliases\": [\"milo\", \"美禄\"]\n    },\n    {\n      \"sku\": \"EGG10\",\n      \"price\": 7.8,\n      \"name\": {\n        \"en\": \"Grade A Eggs (10)\",\n        \"ms\": \"Telur Gred A (10 biji)\",\n        \"zh\": \"A级鸡蛋（10粒）\"\n      },\n      \"aliases\": [\"telur\", \"eggs\", \"egg\", \"鸡蛋\"]\n    },\n    {\n      \"sku\": \"MAGGI5\",\n      \"price\": 6.5,\n      \"name\": {\n        \"en\": \"Maggi Curry (5 packs)\",\n        \"ms\": \"Maggi Kari (5 bungkus)\",\n        \"zh\": \"咖喱美极面（5包）\"\n      },\n      \"aliases\": [\"maggi\", \"美极\"]\n    },\n    {\n      \"sku\": \"WATER6\",\n      \"price\": 8.4,\n      \"name\": {\n        \"en\": \"Mineral Water 1.5L (6 bottles)\",\n        \"ms\": \"Air Mineral 1.5L (6 botol)\",\n        \"zh\": \"矿泉水 1.5升（6瓶）\"\n      },\n      \"aliases\": [\"air mineral\", \"mineral water\", \"矿泉水\"]\n    }\n  ]\n};\n\nconst HOURS_RE = /opening hours|what time|business hours|\\bopen\\b|\\bclose\\b|\\bbuka\\b|\\btutup\\b|waktu|operasi|营业|开门|几点|营业时间/;\nconst LOCATION_RE = /where\\b|address|location|\\blokasi\\b|\\balamat\\b|di mana|dimana|地址|在哪|怎么去/;\nconst PRICE_RE = /price list|prices|\\bprice\\b|how much|\\bmenu\\b|\\bharga\\b|\\bberapa\\b|senarai|价格|多少钱|价目|价钱|菜单/;\nconst BUY_RE = /\\b(order|buy|beli)\\b|\\bnak\\b|\\bmahu\\b|\\bi want\\b|我要|想买|订购/;\nconst GREETING_RE = /^(hi|hello|hey|hai|helo|你好|您好|嗨|help|bantuan)(\\b|!|\\s|$)/i;\n\nconst BM_WORDS = [\n  'saya', 'nak', 'mahu', 'boleh', 'berapa', 'harga', 'kedai', 'lokasi',\n  'alamat', 'buka', 'tutup', 'pagi', 'malam', 'senarai', 'terima kasih',\n  'esok', 'barang', 'pesanan', 'sila', 'tidak', 'bila', 'di mana', 'dimana',\n  'minggu', 'hari',\n];\n\n/**\n * WhatsApp sends the business payload at the top level. n8n's Webhook node\n * wraps that payload as { headers, params, query, body }. Accept both.\n */\nfunction unwrapWhatsapp(payload) {\n  if (!payload || typeof payload !== 'object') return null;\n  if (payload.body && typeof payload.body === 'object' && (payload.body.entry || payload.body.object)) {\n    return payload.body;\n  }\n  return payload;\n}\n\nfunction extractInbound(body) {\n  const value = body && body.entry && body.entry[0]\n    && body.entry[0].changes && body.entry[0].changes[0]\n    && body.entry[0].changes[0].value;\n  if (!value) return { kind: 'empty' };\n  const message = value.messages && value.messages[0];\n  if (!message) return { kind: 'status' };\n  const contact = (value.contacts && value.contacts[0]) || {};\n  const profile = contact.profile || {};\n  return {\n    kind: 'message',\n    type: message.type || '',\n    text: message.type === 'text' && message.text ? String(message.text.body || '') : '',\n    waId: String(message.from || ''),\n    name: String(profile.name || ''),\n  };\n}\n\nfunction detectLanguage(text) {\n  if (/[\\u3400-\\u9fff]/.test(text)) return 'zh';\n  const lowered = String(text || '').toLowerCase();\n  for (let i = 0; i < BM_WORDS.length; i += 1) {\n    const word = BM_WORDS[i];\n    if (word.indexOf(' ') >= 0) {\n      if (lowered.indexOf(word) >= 0) return 'ms';\n      continue;\n    }\n    const re = new RegExp('(^|[^a-z])' + word.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&') + '([^a-z]|$)', 'i');\n    if (re.test(lowered)) return 'ms';\n  }\n  return 'en';\n}\n\nfunction escapeRegExp(value) {\n  return value.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');\n}\n\nfunction aliasIndex(text, alias) {\n  if (/[\\u3400-\\u9fff]/.test(alias)) {\n    return text.indexOf(alias);\n  }\n  const re = new RegExp('(^|[^a-z0-9])(' + escapeRegExp(alias) + ')([^a-z0-9]|$)', 'i');\n  const match = re.exec(text);\n  if (!match) return -1;\n  return match.index + match[1].length;\n}\n\nfunction qtyNear(text, index, aliasLength) {\n  const before = text.slice(Math.max(0, index - 12), index);\n  const befores = before.match(/\\d+/g);\n  if (befores && befores.length) {\n    const n = parseInt(befores[befores.length - 1], 10);\n    if (n >= 1 && n <= 99) return n;\n  }\n  const after = text.slice(index + aliasLength, index + aliasLength + 8);\n  const times = after.match(/^\\s*[x×]\\s*(\\d{1,2})\\b/i);\n  if (times) {\n    const n = parseInt(times[1], 10);\n    if (n >= 1 && n <= 99) return n;\n  }\n  return null;\n}\n\nfunction money(amount) {\n  return Math.round((Number(amount) + Number.EPSILON) * 100) / 100;\n}\n\nfunction formatRm(amount) {\n  return 'RM ' + money(amount).toFixed(2);\n}\n\n/**\n * One hit per SKU: the longest alias wins, so \"minyak masak\" beats \"minyak\"\n * and \"air mineral\" is not confused with a shorter token. The number written\n * immediately before the product, or \"x2\" immediately after it, is the quantity.\n */\nfunction parseOrder(text) {\n  const source = String(text || '');\n  const hits = [];\n  CATALOG.products.forEach(function (product) {\n    let best = null;\n    product.aliases.forEach(function (alias) {\n      const index = aliasIndex(source, alias);\n      if (index < 0) return;\n      const candidate = {\n        product: product,\n        alias: alias,\n        index: index,\n        qty: qtyNear(source, index, alias.length),\n      };\n      if (!best || alias.length > best.alias.length || (alias.length === best.alias.length && index < best.index)) {\n        best = candidate;\n      }\n    });\n    if (best) hits.push(best);\n  });\n  hits.sort(function (a, b) { return a.index - b.index; });\n  return hits.map(function (hit) {\n    const qty = hit.qty || 1;\n    return {\n      sku: hit.product.sku,\n      qty: qty,\n      qtyExplicit: hit.qty != null,\n      unitPrice: hit.product.price,\n      name: hit.product.name,\n      lineTotal: money(hit.product.price * qty),\n    };\n  });\n}\n\nfunction detectFaqTopic(text) {\n  const source = String(text || '').trim();\n  const lowered = source.toLowerCase();\n  if (HOURS_RE.test(lowered) || HOURS_RE.test(source)) return 'hours';\n  if (LOCATION_RE.test(lowered) || LOCATION_RE.test(source)) return 'location';\n  if (PRICE_RE.test(lowered) || PRICE_RE.test(source)) return 'prices';\n  if (GREETING_RE.test(source)) return 'help';\n  return null;\n}\n\nfunction isBuying(text) {\n  const source = String(text || '');\n  return BUY_RE.test(source) || BUY_RE.test(source.toLowerCase());\n}\n\nfunction classify(text) {\n  const items = parseOrder(text);\n  const topic = detectFaqTopic(text);\n  const buying = isBuying(text);\n  if (topic && !(buying && items.length)) {\n    return { intent: 'faq', topic: topic, items: items };\n  }\n  const explicit = items.filter(function (item) { return item.qtyExplicit; });\n  if (items.length && (buying || explicit.length)) {\n    return { intent: 'order', topic: null, items: items };\n  }\n  if (items.length === 1 && !buying) {\n    return { intent: 'faq', topic: 'prices', items: items };\n  }\n  return { intent: 'ai', topic: null, items: [] };\n}\n\nfunction productLine(item, language) {\n  const name = item.name[language] || item.name.en;\n  return item.qty + ' x ' + name + ' — ' + formatRm(item.lineTotal);\n}\n\nfunction priceList(language, onlyItems) {\n  const rows = (onlyItems && onlyItems.length ? onlyItems : CATALOG.products.map(function (product) {\n    return { qty: 1, name: product.name, unitPrice: product.price, lineTotal: product.price, sku: product.sku };\n  })).map(function (item) {\n    const name = item.name[language] || item.name.en;\n    const price = item.unitPrice != null ? item.unitPrice : item.lineTotal;\n    return '- ' + name + ' — ' + formatRm(price);\n  });\n  return rows.join('\\n');\n}\n\nfunction replyFor(language, topic, items) {\n  const shop = CATALOG.shop;\n  const highlighted = (items || []).filter(function (item) { return item && item.name; });\n  if (language === 'ms') {\n    if (topic === 'hours') {\n      return shop.name + ' buka ' + shop.hours.ms + '.\\n\\nHantar \"menu\" untuk senarai harga, atau pesanan seperti \"2 beras dan 1 minyak masak\".';\n    }\n    if (topic === 'location') {\n      return shop.name + '\\n' + shop.address + '\\n\\nWaktu operasi: ' + shop.hours.ms + '.';\n    }\n    if (topic === 'prices') {\n      const lead = highlighted.length\n        ? 'Harga yang anda tanya:\\n' + priceList('ms', highlighted) + '\\n\\nSenarai penuh:\\n'\n        : 'Senarai harga ' + shop.name + ':\\n';\n      return lead + priceList('ms') + '\\n\\nUntuk pesan, hantar kuantiti dan barang. Contoh: \"2 beras dan 1 minyak masak\".';\n    }\n    return 'Hai, ini ' + shop.name + '. Tanya waktu operasi, alamat, atau senarai harga. Untuk pesan, hantar contoh: \"2 beras dan 1 minyak masak\".';\n  }\n  if (language === 'zh') {\n    if (topic === 'hours') {\n      return shop.name + ' 的营业时间是' + shop.hours.zh + '。\\n\\n发送“菜单”查看价目，或发送订单，例如“2包米和1瓶食油”。';\n    }\n    if (topic === 'location') {\n      return shop.name + '\\n地址：' + shop.address + '\\n营业时间：' + shop.hours.zh + '。';\n    }\n    if (topic === 'prices') {\n      const lead = highlighted.length\n        ? '您询问的价格：\\n' + priceList('zh', highlighted) + '\\n\\n全部价目：\\n'\n        : shop.name + ' 价目表：\\n';\n      return lead + priceList('zh') + '\\n\\n下单请发送数量和商品，例如“2包米和1瓶食油”。';\n    }\n    return '您好，这里是 ' + shop.name + '。可以询问营业时间、地址或价目，也可以这样下单：“2包米和1瓶食油”。';\n  }\n  if (topic === 'hours') {\n    return shop.name + ' is open ' + shop.hours.en + '.\\n\\nReply \"menu\" for the price list, or send an order like \"2 rice and 1 cooking oil\".';\n  }\n  if (topic === 'location') {\n    return shop.name + '\\n' + shop.address + '\\n\\nOpening hours: ' + shop.hours.en + '.';\n  }\n  if (topic === 'prices') {\n    const lead = highlighted.length\n      ? 'Price you asked about:\\n' + priceList('en', highlighted) + '\\n\\nFull price list:\\n'\n      : 'Price list for ' + shop.name + ':\\n';\n    return lead + priceList('en') + '\\n\\nTo order, send a quantity and the product. Example: \"2 rice and 1 cooking oil\".';\n  }\n  return 'Hi, this is ' + shop.name + '. Ask for opening hours, the address, or the price list. To order, send something like \"2 rice and 1 cooking oil\".';\n}\n\nfunction nonTextReply() {\n  return 'Please send a text message.\\nSila hantar mesej teks.\\n请发送文字消息。';\n}\n\nfunction fallbackReply(language) {\n  if (language === 'ms') {\n    return 'Saya boleh bantu dengan waktu operasi, alamat kedai, senarai harga, dan pesanan ringkas. Sila cuba salah satu, atau hantar \"menu\".';\n  }\n  if (language === 'zh') {\n    return '我可以回答营业时间、地址和价目，也可以帮您下简单的订单。请换个说法，或发送“菜单”。';\n  }\n  return 'I can help with opening hours, the shop address, the price list, and simple orders. Please try one of those, or send \"menu\".';\n}\n\nfunction orderReply(language, items) {\n  const lines = items.map(function (item) { return productLine(item, language); });\n  const total = money(items.reduce(function (sum, item) { return sum + item.lineTotal; }, 0));\n  if (language === 'ms') {\n    return 'Pesanan diterima untuk ' + CATALOG.shop.name + ':\\n' + lines.join('\\n') + '\\nJumlah: ' + formatRm(total) + '\\nKami akan sahkan pesanan ini sebentar lagi. Terima kasih.';\n  }\n  if (language === 'zh') {\n    return '已收到 ' + CATALOG.shop.name + ' 的订单：\\n' + lines.join('\\n') + '\\n合计：' + formatRm(total) + '\\n我们稍后向您确认。谢谢。';\n  }\n  return 'Order received for ' + CATALOG.shop.name + ':\\n' + lines.join('\\n') + '\\nTotal: ' + formatRm(total) + '\\nWe will confirm this order shortly. Thank you.';\n}\n\nfunction englishSummary(items) {\n  return items.map(function (item) {\n    return item.qty + ' x ' + item.name.en + ' @ ' + formatRm(item.unitPrice) + ' = ' + formatRm(item.lineTotal);\n  }).join('; ');\n}\n\nfunction buildSystemPrompt() {\n  const shop = CATALOG.shop;\n  const lines = [\n    'You are the WhatsApp assistant for ' + shop.name + ', a neighbourhood grocer in Kajang, Selangor, Malaysia.',\n    'Answer only with the facts in this brief. If the answer is not here, say you will ask Pak Ali to confirm. Do not invent prices, hours, addresses, or stock.',\n    'Reply in the same language the customer used: English, Bahasa Malaysia, or Mandarin. Keep the reply under 120 words.',\n    'Shop: ' + shop.name,\n    'Address: ' + shop.address,\n    'Hours (English): ' + shop.hours.en,\n    'Hours (Bahasa Malaysia): ' + shop.hours.ms,\n    'Hours (Mandarin): ' + shop.hours.zh,\n    'Price list:',\n  ];\n  CATALOG.products.forEach(function (product) {\n    lines.push('- ' + product.name.en + ' / ' + product.name.ms + ' / ' + product.name.zh + ' — ' + formatRm(product.price));\n  });\n  lines.push('Simple orders are taken by a separate step. If the customer is trying to buy, ask them to send a quantity and a product, for example \"2 rice and 1 cooking oil\".');\n  return lines.join('\\n');\n}\n\nfunction buildTextMessage(to, body) {\n  return {\n    messaging_product: 'whatsapp',\n    recipient_type: 'individual',\n    to: String(to || ''),\n    type: 'text',\n    text: { preview_url: false, body: String(body || '') },\n  };\n}\n\nfunction ownerText(decision) {\n  return [\n    'New WhatsApp order — ' + CATALOG.shop.name,\n    'Customer: ' + (decision.customer_name || 'Unknown') + ' (' + decision.customer_wa + ')',\n    'Language: ' + decision.language,\n    decision.items,\n    'Total: RM ' + decision.total_rm,\n    'Message: ' + decision.raw_message,\n  ].join('\\n');\n}\n\nfunction emptyDecision(partial) {\n  return Object.assign({\n    intent: 'ignore',\n    language: 'en',\n    reply: '',\n    waId: '',\n    customer_name: '',\n    customer_wa: '',\n    raw_message: '',\n    items: '',\n    total_rm: '',\n    timestamp: '',\n    status: '',\n    ownerReady: 'no',\n    graphUrl: '',\n    whatsappBody: null,\n    ownerBody: null,\n    llmUrl: '',\n    llmBody: null,\n    systemPrompt: '',\n  }, partial || {});\n}\n\n/**\n * @param {object} payload WhatsApp Cloud API body, or an n8n webhook item.\n * @param {object} [options]\n * @param {string} [options.nowIso]\n * @param {string} [options.ownerWa] digits only, no plus sign\n * @param {string} [options.phoneNumberId]\n * @param {string} [options.graphVersion] Graph API version, default v27.0\n * @param {string} [options.openAiModel]\n * @param {string} [options.openAiBaseUrl]\n */\nfunction handleIncoming(payload, options) {\n  const opts = options || {};\n  const nowIso = opts.nowIso || new Date().toISOString();\n  const graphVersion = opts.graphVersion || 'v27.0';\n  const phoneNumberId = opts.phoneNumberId || '';\n  const graphUrl = 'https://graph.facebook.com/' + graphVersion + '/' + (phoneNumberId || 'PHONE_NUMBER_ID') + '/messages';\n  const ownerWa = String(opts.ownerWa || '').replace(/[^\\d]/g, '');\n  const inbound = extractInbound(unwrapWhatsapp(payload));\n\n  if (!inbound || inbound.kind !== 'message') {\n    return emptyDecision({ timestamp: nowIso, graphUrl: graphUrl });\n  }\n\n  const base = {\n    timestamp: nowIso,\n    waId: inbound.waId,\n    customer_name: inbound.name,\n    customer_wa: inbound.waId,\n    graphUrl: graphUrl,\n    ownerReady: ownerWa ? 'yes' : 'no',\n    status: 'new',\n  };\n\n  if (inbound.type !== 'text' || !String(inbound.text || '').trim()) {\n    const reply = nonTextReply();\n    return emptyDecision(Object.assign(base, {\n      intent: 'faq',\n      language: 'en',\n      reply: reply,\n      raw_message: '',\n      whatsappBody: buildTextMessage(inbound.waId, reply),\n    }));\n  }\n\n  const text = inbound.text.trim();\n  const language = detectLanguage(text);\n  const decision = classify(text);\n  const systemPrompt = buildSystemPrompt();\n  let reply = '';\n  let summary = '';\n  let total = '';\n\n  if (decision.intent === 'order') {\n    reply = orderReply(language, decision.items);\n    summary = englishSummary(decision.items);\n    total = money(decision.items.reduce(function (sum, item) { return sum + item.lineTotal; }, 0)).toFixed(2);\n  } else if (decision.intent === 'faq') {\n    reply = replyFor(language, decision.topic, decision.items);\n  } else {\n    reply = '';\n  }\n\n  const customerBody = reply ? buildTextMessage(inbound.waId, reply) : null;\n  const ownerMessage = decision.intent === 'order'\n    ? ownerText({\n      customer_name: inbound.name,\n      customer_wa: inbound.waId,\n      language: language,\n      items: summary,\n      total_rm: total,\n      raw_message: text,\n    })\n    : '';\n\n  return emptyDecision(Object.assign(base, {\n    intent: decision.intent,\n    language: language,\n    reply: reply,\n    raw_message: text,\n    items: summary,\n    total_rm: total,\n    whatsappBody: customerBody,\n    ownerBody: ownerMessage ? buildTextMessage(ownerWa, ownerMessage) : null,\n    llmUrl: opts.openAiBaseUrl || 'https://api.openai.com/v1/chat/completions',\n    llmBody: {\n      model: opts.openAiModel || 'replace-with-your-model',\n      temperature: 0.2,\n      messages: [\n        { role: 'system', content: systemPrompt },\n        { role: 'user', content: text },\n      ],\n    },\n    systemPrompt: systemPrompt,\n    fallbackReply: fallbackReply(language),\n  }));\n}\n\n/**\n * Meta's webhook verification is a GET with hub.mode, hub.verify_token and\n * hub.challenge. The response body must be the challenge, nothing else.\n * Query parsers sometimes leave the dots in the key (\"hub.mode\") and\n * sometimes nest them. Accept both.\n */\nfunction checkVerify(query, expectedToken) {\n  const q = query || {};\n  const nested = q.hub && typeof q.hub === 'object' ? q.hub : {};\n  const mode = q['hub.mode'] || nested.mode || '';\n  const token = q['hub.verify_token'] || nested.verify_token || '';\n  const challenge = q['hub.challenge'] || nested.challenge || '';\n  const expected = String(expectedToken || '');\n  const ok = mode === 'subscribe' && expected.length > 0 && String(token) === expected && String(challenge).length > 0;\n  return {\n    ok: ok ? 'yes' : 'no',\n    challenge: ok ? String(challenge) : '',\n  };\n}\n\n/**\n * Pull the assistant text out of an OpenAI-compatible chat completion.\n * Returns '' when the call failed or the shape is unexpected, so the\n * workflow can send the canned fallback instead of an empty bubble.\n */\nfunction readLlmContent(httpJson) {\n  if (!httpJson || typeof httpJson !== 'object') return '';\n  if (httpJson.error) return '';\n  const choice = httpJson.choices && httpJson.choices[0];\n  const message = choice && choice.message;\n  const content = message && message.content;\n  if (typeof content !== 'string') return '';\n  const trimmed = content.trim();\n  if (!trimmed) return '';\n  return trimmed.slice(0, 3500);\n}\n\nconst raw = $input.first().json;\nconst decision = handleIncoming(raw, {\n  nowIso: new Date().toISOString(),\n  ownerWa: $env.OWNER_WHATSAPP_E164 || '',\n  phoneNumberId: $env.WHATSAPP_PHONE_NUMBER_ID || '',\n  graphVersion: $env.WHATSAPP_GRAPH_VERSION || 'v27.0',\n  openAiModel: $env.OPENAI_MODEL || 'replace-with-your-model',\n  openAiBaseUrl: $env.OPENAI_BASE_URL || 'https://api.openai.com/v1/chat/completions',\n});\nreturn [{ json: decision }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        360
+      ],
+      "id": "11111111-1111-4111-8111-111111111108",
+      "name": "Understand message",
+      "notes": "Language, FAQ, and order parsing. The copy of the rules lives in lib/bot-logic.js in the repo.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.intent }}",
+                    "rightValue": "faq",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "FAQ"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.intent }}",
+                    "rightValue": "order",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Order"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.intent }}",
+                    "rightValue": "ai",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "AI"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        860,
+        360
+      ],
+      "id": "11111111-1111-4111-8111-111111111109",
+      "name": "Route intent",
+      "notes": "FAQ and orders are answered from the catalog. Anything else goes to the LLM branch. Status callbacks fall through to Ignore.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.graphUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.WHATSAPP_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.whatsappBody) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1160,
+        200
+      ],
+      "id": "11111111-1111-4111-8111-111111111110",
+      "name": "Send FAQ reply",
+      "notes": "Graph API text message. The token is an environment variable, not stored in this file.",
+      "notesInFlow": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.graphUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.WHATSAPP_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.whatsappBody) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1160,
+        380
+      ],
+      "id": "11111111-1111-4111-8111-111111111111",
+      "name": "Send order confirmation",
+      "notes": "Customer confirmation goes out before the sheet write, so a Sheets credential problem still leaves the customer with a reply.",
+      "notesInFlow": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.GOOGLE_SHEET_ID }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Orders"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $('Understand message').item.json.timestamp }}",
+            "customer_name": "={{ $('Understand message').item.json.customer_name }}",
+            "customer_wa": "={{ $('Understand message').item.json.customer_wa }}",
+            "language": "={{ $('Understand message').item.json.language }}",
+            "items": "={{ $('Understand message').item.json.items }}",
+            "total_rm": "={{ $('Understand message').item.json.total_rm }}",
+            "raw_message": "={{ $('Understand message').item.json.raw_message }}",
+            "status": "={{ $('Understand message').item.json.status }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "customer_name",
+              "displayName": "customer_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "customer_wa",
+              "displayName": "customer_wa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "language",
+              "displayName": "language",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "items",
+              "displayName": "items",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "total_rm",
+              "displayName": "total_rm",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "raw_message",
+              "displayName": "raw_message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1460,
+        380
+      ],
+      "id": "11111111-1111-4111-8111-111111111112",
+      "name": "Log order",
+      "notes": "Appends one row. Create a tab named Orders with these headers before you publish the workflow.",
+      "notesInFlow": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_AFTER_IMPORT",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": ""
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Understand message').item.json.ownerReady }}",
+              "rightValue": "yes",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1760,
+        380
+      ],
+      "id": "11111111-1111-4111-8111-111111111113",
+      "name": "Owner configured?",
+      "notes": "Skips the owner alert when OWNER_WHATSAPP_E164 is empty.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Understand message').item.json.graphUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.WHATSAPP_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Understand message').item.json.ownerBody) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2060,
+        280
+      ],
+      "id": "11111111-1111-4111-8111-111111111114",
+      "name": "Alert owner",
+      "notes": "WhatsApp to the owner. Their chat must be inside the 24-hour window, or replace this node with an approved template.",
+      "notesInFlow": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2060,
+        480
+      ],
+      "id": "11111111-1111-4111-8111-111111111115",
+      "name": "Skip owner alert",
+      "notes": "OWNER_WHATSAPP_E164 was empty. The order is still on the sheet and the customer was still confirmed.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.llmUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.OPENAI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.llmBody) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1160,
+        580
+      ],
+      "id": "11111111-1111-4111-8111-111111111116",
+      "name": "Ask LLM",
+      "notes": "OpenAI-compatible chat completion. The system prompt is the FAQ and price list only. The key is an environment variable.",
+      "notesInFlow": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "/**\n * Kedai Runcit Pak Ali — WhatsApp routing.\n *\n * This file is the source of truth. scripts/build-workflow.js copies it into\n * the n8n Code nodes so the imported workflow does not depend on this folder.\n * Keep the behaviour here, then rebuild the workflow JSON.\n *\n * Money is rounded to the nearest sen on each line and again on the total,\n * which is the same rule a cashier would use. Quantities are whole packs the\n * customer typed next to the product (\"2 rice\", \"米 x2\"), capped at 99 so a\n * postcode or a year cannot become a quantity.\n */\n\nconst LOGIC_VERSION = '1';\n\nconst CATALOG = {\n  \"shop\": {\n    \"name\": \"Kedai Runcit Pak Ali\",\n    \"address\": \"18, Jalan Merdeka, Taman Sentosa, 43000 Kajang, Selangor\",\n    \"hours\": {\n      \"en\": \"Every day, 8:00am–9:00pm\",\n      \"ms\": \"Setiap hari, 8:00 pagi–9:00 malam\",\n      \"zh\": \"每天上午 8:00 至晚上 9:00\"\n    }\n  },\n  \"products\": [\n    {\n      \"sku\": \"RICE5\",\n      \"price\": 28.9,\n      \"name\": {\n        \"en\": \"Rambutan Brand Rice 5kg\",\n        \"ms\": \"Beras Cap Rambutan 5kg\",\n        \"zh\": \"红毛丹牌米 5公斤\"\n      },\n      \"aliases\": [\"beras\", \"rice\", \"红毛丹\", \"大米\", \"米\"]\n    },\n    {\n      \"sku\": \"OIL2\",\n      \"price\": 16.5,\n      \"name\": {\n        \"en\": \"Cooking Oil 2L\",\n        \"ms\": \"Minyak Masak 2L\",\n        \"zh\": \"食油 2升\"\n      },\n      \"aliases\": [\"minyak masak\", \"minyak\", \"cooking oil\", \"食油\"]\n    },\n    {\n      \"sku\": \"SUGAR1\",\n      \"price\": 3.2,\n      \"name\": {\n        \"en\": \"Sugar 1kg\",\n        \"ms\": \"Gula 1kg\",\n        \"zh\": \"砂糖 1公斤\"\n      },\n      \"aliases\": [\"gula\", \"sugar\", \"砂糖\", \"糖\"]\n    },\n    {\n      \"sku\": \"MILO1\",\n      \"price\": 18.9,\n      \"name\": {\n        \"en\": \"Milo 1kg\",\n        \"ms\": \"Milo 1kg\",\n        \"zh\": \"美禄 1公斤\"\n      },\n      \"aliases\": [\"milo\", \"美禄\"]\n    },\n    {\n      \"sku\": \"EGG10\",\n      \"price\": 7.8,\n      \"name\": {\n        \"en\": \"Grade A Eggs (10)\",\n        \"ms\": \"Telur Gred A (10 biji)\",\n        \"zh\": \"A级鸡蛋（10粒）\"\n      },\n      \"aliases\": [\"telur\", \"eggs\", \"egg\", \"鸡蛋\"]\n    },\n    {\n      \"sku\": \"MAGGI5\",\n      \"price\": 6.5,\n      \"name\": {\n        \"en\": \"Maggi Curry (5 packs)\",\n        \"ms\": \"Maggi Kari (5 bungkus)\",\n        \"zh\": \"咖喱美极面（5包）\"\n      },\n      \"aliases\": [\"maggi\", \"美极\"]\n    },\n    {\n      \"sku\": \"WATER6\",\n      \"price\": 8.4,\n      \"name\": {\n        \"en\": \"Mineral Water 1.5L (6 bottles)\",\n        \"ms\": \"Air Mineral 1.5L (6 botol)\",\n        \"zh\": \"矿泉水 1.5升（6瓶）\"\n      },\n      \"aliases\": [\"air mineral\", \"mineral water\", \"矿泉水\"]\n    }\n  ]\n};\n\nconst HOURS_RE = /opening hours|what time|business hours|\\bopen\\b|\\bclose\\b|\\bbuka\\b|\\btutup\\b|waktu|operasi|营业|开门|几点|营业时间/;\nconst LOCATION_RE = /where\\b|address|location|\\blokasi\\b|\\balamat\\b|di mana|dimana|地址|在哪|怎么去/;\nconst PRICE_RE = /price list|prices|\\bprice\\b|how much|\\bmenu\\b|\\bharga\\b|\\bberapa\\b|senarai|价格|多少钱|价目|价钱|菜单/;\nconst BUY_RE = /\\b(order|buy|beli)\\b|\\bnak\\b|\\bmahu\\b|\\bi want\\b|我要|想买|订购/;\nconst GREETING_RE = /^(hi|hello|hey|hai|helo|你好|您好|嗨|help|bantuan)(\\b|!|\\s|$)/i;\n\nconst BM_WORDS = [\n  'saya', 'nak', 'mahu', 'boleh', 'berapa', 'harga', 'kedai', 'lokasi',\n  'alamat', 'buka', 'tutup', 'pagi', 'malam', 'senarai', 'terima kasih',\n  'esok', 'barang', 'pesanan', 'sila', 'tidak', 'bila', 'di mana', 'dimana',\n  'minggu', 'hari',\n];\n\n/**\n * WhatsApp sends the business payload at the top level. n8n's Webhook node\n * wraps that payload as { headers, params, query, body }. Accept both.\n */\nfunction unwrapWhatsapp(payload) {\n  if (!payload || typeof payload !== 'object') return null;\n  if (payload.body && typeof payload.body === 'object' && (payload.body.entry || payload.body.object)) {\n    return payload.body;\n  }\n  return payload;\n}\n\nfunction extractInbound(body) {\n  const value = body && body.entry && body.entry[0]\n    && body.entry[0].changes && body.entry[0].changes[0]\n    && body.entry[0].changes[0].value;\n  if (!value) return { kind: 'empty' };\n  const message = value.messages && value.messages[0];\n  if (!message) return { kind: 'status' };\n  const contact = (value.contacts && value.contacts[0]) || {};\n  const profile = contact.profile || {};\n  return {\n    kind: 'message',\n    type: message.type || '',\n    text: message.type === 'text' && message.text ? String(message.text.body || '') : '',\n    waId: String(message.from || ''),\n    name: String(profile.name || ''),\n  };\n}\n\nfunction detectLanguage(text) {\n  if (/[\\u3400-\\u9fff]/.test(text)) return 'zh';\n  const lowered = String(text || '').toLowerCase();\n  for (let i = 0; i < BM_WORDS.length; i += 1) {\n    const word = BM_WORDS[i];\n    if (word.indexOf(' ') >= 0) {\n      if (lowered.indexOf(word) >= 0) return 'ms';\n      continue;\n    }\n    const re = new RegExp('(^|[^a-z])' + word.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&') + '([^a-z]|$)', 'i');\n    if (re.test(lowered)) return 'ms';\n  }\n  return 'en';\n}\n\nfunction escapeRegExp(value) {\n  return value.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');\n}\n\nfunction aliasIndex(text, alias) {\n  if (/[\\u3400-\\u9fff]/.test(alias)) {\n    return text.indexOf(alias);\n  }\n  const re = new RegExp('(^|[^a-z0-9])(' + escapeRegExp(alias) + ')([^a-z0-9]|$)', 'i');\n  const match = re.exec(text);\n  if (!match) return -1;\n  return match.index + match[1].length;\n}\n\nfunction qtyNear(text, index, aliasLength) {\n  const before = text.slice(Math.max(0, index - 12), index);\n  const befores = before.match(/\\d+/g);\n  if (befores && befores.length) {\n    const n = parseInt(befores[befores.length - 1], 10);\n    if (n >= 1 && n <= 99) return n;\n  }\n  const after = text.slice(index + aliasLength, index + aliasLength + 8);\n  const times = after.match(/^\\s*[x×]\\s*(\\d{1,2})\\b/i);\n  if (times) {\n    const n = parseInt(times[1], 10);\n    if (n >= 1 && n <= 99) return n;\n  }\n  return null;\n}\n\nfunction money(amount) {\n  return Math.round((Number(amount) + Number.EPSILON) * 100) / 100;\n}\n\nfunction formatRm(amount) {\n  return 'RM ' + money(amount).toFixed(2);\n}\n\n/**\n * One hit per SKU: the longest alias wins, so \"minyak masak\" beats \"minyak\"\n * and \"air mineral\" is not confused with a shorter token. The number written\n * immediately before the product, or \"x2\" immediately after it, is the quantity.\n */\nfunction parseOrder(text) {\n  const source = String(text || '');\n  const hits = [];\n  CATALOG.products.forEach(function (product) {\n    let best = null;\n    product.aliases.forEach(function (alias) {\n      const index = aliasIndex(source, alias);\n      if (index < 0) return;\n      const candidate = {\n        product: product,\n        alias: alias,\n        index: index,\n        qty: qtyNear(source, index, alias.length),\n      };\n      if (!best || alias.length > best.alias.length || (alias.length === best.alias.length && index < best.index)) {\n        best = candidate;\n      }\n    });\n    if (best) hits.push(best);\n  });\n  hits.sort(function (a, b) { return a.index - b.index; });\n  return hits.map(function (hit) {\n    const qty = hit.qty || 1;\n    return {\n      sku: hit.product.sku,\n      qty: qty,\n      qtyExplicit: hit.qty != null,\n      unitPrice: hit.product.price,\n      name: hit.product.name,\n      lineTotal: money(hit.product.price * qty),\n    };\n  });\n}\n\nfunction detectFaqTopic(text) {\n  const source = String(text || '').trim();\n  const lowered = source.toLowerCase();\n  if (HOURS_RE.test(lowered) || HOURS_RE.test(source)) return 'hours';\n  if (LOCATION_RE.test(lowered) || LOCATION_RE.test(source)) return 'location';\n  if (PRICE_RE.test(lowered) || PRICE_RE.test(source)) return 'prices';\n  if (GREETING_RE.test(source)) return 'help';\n  return null;\n}\n\nfunction isBuying(text) {\n  const source = String(text || '');\n  return BUY_RE.test(source) || BUY_RE.test(source.toLowerCase());\n}\n\nfunction classify(text) {\n  const items = parseOrder(text);\n  const topic = detectFaqTopic(text);\n  const buying = isBuying(text);\n  if (topic && !(buying && items.length)) {\n    return { intent: 'faq', topic: topic, items: items };\n  }\n  const explicit = items.filter(function (item) { return item.qtyExplicit; });\n  if (items.length && (buying || explicit.length)) {\n    return { intent: 'order', topic: null, items: items };\n  }\n  if (items.length === 1 && !buying) {\n    return { intent: 'faq', topic: 'prices', items: items };\n  }\n  return { intent: 'ai', topic: null, items: [] };\n}\n\nfunction productLine(item, language) {\n  const name = item.name[language] || item.name.en;\n  return item.qty + ' x ' + name + ' — ' + formatRm(item.lineTotal);\n}\n\nfunction priceList(language, onlyItems) {\n  const rows = (onlyItems && onlyItems.length ? onlyItems : CATALOG.products.map(function (product) {\n    return { qty: 1, name: product.name, unitPrice: product.price, lineTotal: product.price, sku: product.sku };\n  })).map(function (item) {\n    const name = item.name[language] || item.name.en;\n    const price = item.unitPrice != null ? item.unitPrice : item.lineTotal;\n    return '- ' + name + ' — ' + formatRm(price);\n  });\n  return rows.join('\\n');\n}\n\nfunction replyFor(language, topic, items) {\n  const shop = CATALOG.shop;\n  const highlighted = (items || []).filter(function (item) { return item && item.name; });\n  if (language === 'ms') {\n    if (topic === 'hours') {\n      return shop.name + ' buka ' + shop.hours.ms + '.\\n\\nHantar \"menu\" untuk senarai harga, atau pesanan seperti \"2 beras dan 1 minyak masak\".';\n    }\n    if (topic === 'location') {\n      return shop.name + '\\n' + shop.address + '\\n\\nWaktu operasi: ' + shop.hours.ms + '.';\n    }\n    if (topic === 'prices') {\n      const lead = highlighted.length\n        ? 'Harga yang anda tanya:\\n' + priceList('ms', highlighted) + '\\n\\nSenarai penuh:\\n'\n        : 'Senarai harga ' + shop.name + ':\\n';\n      return lead + priceList('ms') + '\\n\\nUntuk pesan, hantar kuantiti dan barang. Contoh: \"2 beras dan 1 minyak masak\".';\n    }\n    return 'Hai, ini ' + shop.name + '. Tanya waktu operasi, alamat, atau senarai harga. Untuk pesan, hantar contoh: \"2 beras dan 1 minyak masak\".';\n  }\n  if (language === 'zh') {\n    if (topic === 'hours') {\n      return shop.name + ' 的营业时间是' + shop.hours.zh + '。\\n\\n发送“菜单”查看价目，或发送订单，例如“2包米和1瓶食油”。';\n    }\n    if (topic === 'location') {\n      return shop.name + '\\n地址：' + shop.address + '\\n营业时间：' + shop.hours.zh + '。';\n    }\n    if (topic === 'prices') {\n      const lead = highlighted.length\n        ? '您询问的价格：\\n' + priceList('zh', highlighted) + '\\n\\n全部价目：\\n'\n        : shop.name + ' 价目表：\\n';\n      return lead + priceList('zh') + '\\n\\n下单请发送数量和商品，例如“2包米和1瓶食油”。';\n    }\n    return '您好，这里是 ' + shop.name + '。可以询问营业时间、地址或价目，也可以这样下单：“2包米和1瓶食油”。';\n  }\n  if (topic === 'hours') {\n    return shop.name + ' is open ' + shop.hours.en + '.\\n\\nReply \"menu\" for the price list, or send an order like \"2 rice and 1 cooking oil\".';\n  }\n  if (topic === 'location') {\n    return shop.name + '\\n' + shop.address + '\\n\\nOpening hours: ' + shop.hours.en + '.';\n  }\n  if (topic === 'prices') {\n    const lead = highlighted.length\n      ? 'Price you asked about:\\n' + priceList('en', highlighted) + '\\n\\nFull price list:\\n'\n      : 'Price list for ' + shop.name + ':\\n';\n    return lead + priceList('en') + '\\n\\nTo order, send a quantity and the product. Example: \"2 rice and 1 cooking oil\".';\n  }\n  return 'Hi, this is ' + shop.name + '. Ask for opening hours, the address, or the price list. To order, send something like \"2 rice and 1 cooking oil\".';\n}\n\nfunction nonTextReply() {\n  return 'Please send a text message.\\nSila hantar mesej teks.\\n请发送文字消息。';\n}\n\nfunction fallbackReply(language) {\n  if (language === 'ms') {\n    return 'Saya boleh bantu dengan waktu operasi, alamat kedai, senarai harga, dan pesanan ringkas. Sila cuba salah satu, atau hantar \"menu\".';\n  }\n  if (language === 'zh') {\n    return '我可以回答营业时间、地址和价目，也可以帮您下简单的订单。请换个说法，或发送“菜单”。';\n  }\n  return 'I can help with opening hours, the shop address, the price list, and simple orders. Please try one of those, or send \"menu\".';\n}\n\nfunction orderReply(language, items) {\n  const lines = items.map(function (item) { return productLine(item, language); });\n  const total = money(items.reduce(function (sum, item) { return sum + item.lineTotal; }, 0));\n  if (language === 'ms') {\n    return 'Pesanan diterima untuk ' + CATALOG.shop.name + ':\\n' + lines.join('\\n') + '\\nJumlah: ' + formatRm(total) + '\\nKami akan sahkan pesanan ini sebentar lagi. Terima kasih.';\n  }\n  if (language === 'zh') {\n    return '已收到 ' + CATALOG.shop.name + ' 的订单：\\n' + lines.join('\\n') + '\\n合计：' + formatRm(total) + '\\n我们稍后向您确认。谢谢。';\n  }\n  return 'Order received for ' + CATALOG.shop.name + ':\\n' + lines.join('\\n') + '\\nTotal: ' + formatRm(total) + '\\nWe will confirm this order shortly. Thank you.';\n}\n\nfunction englishSummary(items) {\n  return items.map(function (item) {\n    return item.qty + ' x ' + item.name.en + ' @ ' + formatRm(item.unitPrice) + ' = ' + formatRm(item.lineTotal);\n  }).join('; ');\n}\n\nfunction buildSystemPrompt() {\n  const shop = CATALOG.shop;\n  const lines = [\n    'You are the WhatsApp assistant for ' + shop.name + ', a neighbourhood grocer in Kajang, Selangor, Malaysia.',\n    'Answer only with the facts in this brief. If the answer is not here, say you will ask Pak Ali to confirm. Do not invent prices, hours, addresses, or stock.',\n    'Reply in the same language the customer used: English, Bahasa Malaysia, or Mandarin. Keep the reply under 120 words.',\n    'Shop: ' + shop.name,\n    'Address: ' + shop.address,\n    'Hours (English): ' + shop.hours.en,\n    'Hours (Bahasa Malaysia): ' + shop.hours.ms,\n    'Hours (Mandarin): ' + shop.hours.zh,\n    'Price list:',\n  ];\n  CATALOG.products.forEach(function (product) {\n    lines.push('- ' + product.name.en + ' / ' + product.name.ms + ' / ' + product.name.zh + ' — ' + formatRm(product.price));\n  });\n  lines.push('Simple orders are taken by a separate step. If the customer is trying to buy, ask them to send a quantity and a product, for example \"2 rice and 1 cooking oil\".');\n  return lines.join('\\n');\n}\n\nfunction buildTextMessage(to, body) {\n  return {\n    messaging_product: 'whatsapp',\n    recipient_type: 'individual',\n    to: String(to || ''),\n    type: 'text',\n    text: { preview_url: false, body: String(body || '') },\n  };\n}\n\nfunction ownerText(decision) {\n  return [\n    'New WhatsApp order — ' + CATALOG.shop.name,\n    'Customer: ' + (decision.customer_name || 'Unknown') + ' (' + decision.customer_wa + ')',\n    'Language: ' + decision.language,\n    decision.items,\n    'Total: RM ' + decision.total_rm,\n    'Message: ' + decision.raw_message,\n  ].join('\\n');\n}\n\nfunction emptyDecision(partial) {\n  return Object.assign({\n    intent: 'ignore',\n    language: 'en',\n    reply: '',\n    waId: '',\n    customer_name: '',\n    customer_wa: '',\n    raw_message: '',\n    items: '',\n    total_rm: '',\n    timestamp: '',\n    status: '',\n    ownerReady: 'no',\n    graphUrl: '',\n    whatsappBody: null,\n    ownerBody: null,\n    llmUrl: '',\n    llmBody: null,\n    systemPrompt: '',\n  }, partial || {});\n}\n\n/**\n * @param {object} payload WhatsApp Cloud API body, or an n8n webhook item.\n * @param {object} [options]\n * @param {string} [options.nowIso]\n * @param {string} [options.ownerWa] digits only, no plus sign\n * @param {string} [options.phoneNumberId]\n * @param {string} [options.graphVersion] Graph API version, default v27.0\n * @param {string} [options.openAiModel]\n * @param {string} [options.openAiBaseUrl]\n */\nfunction handleIncoming(payload, options) {\n  const opts = options || {};\n  const nowIso = opts.nowIso || new Date().toISOString();\n  const graphVersion = opts.graphVersion || 'v27.0';\n  const phoneNumberId = opts.phoneNumberId || '';\n  const graphUrl = 'https://graph.facebook.com/' + graphVersion + '/' + (phoneNumberId || 'PHONE_NUMBER_ID') + '/messages';\n  const ownerWa = String(opts.ownerWa || '').replace(/[^\\d]/g, '');\n  const inbound = extractInbound(unwrapWhatsapp(payload));\n\n  if (!inbound || inbound.kind !== 'message') {\n    return emptyDecision({ timestamp: nowIso, graphUrl: graphUrl });\n  }\n\n  const base = {\n    timestamp: nowIso,\n    waId: inbound.waId,\n    customer_name: inbound.name,\n    customer_wa: inbound.waId,\n    graphUrl: graphUrl,\n    ownerReady: ownerWa ? 'yes' : 'no',\n    status: 'new',\n  };\n\n  if (inbound.type !== 'text' || !String(inbound.text || '').trim()) {\n    const reply = nonTextReply();\n    return emptyDecision(Object.assign(base, {\n      intent: 'faq',\n      language: 'en',\n      reply: reply,\n      raw_message: '',\n      whatsappBody: buildTextMessage(inbound.waId, reply),\n    }));\n  }\n\n  const text = inbound.text.trim();\n  const language = detectLanguage(text);\n  const decision = classify(text);\n  const systemPrompt = buildSystemPrompt();\n  let reply = '';\n  let summary = '';\n  let total = '';\n\n  if (decision.intent === 'order') {\n    reply = orderReply(language, decision.items);\n    summary = englishSummary(decision.items);\n    total = money(decision.items.reduce(function (sum, item) { return sum + item.lineTotal; }, 0)).toFixed(2);\n  } else if (decision.intent === 'faq') {\n    reply = replyFor(language, decision.topic, decision.items);\n  } else {\n    reply = '';\n  }\n\n  const customerBody = reply ? buildTextMessage(inbound.waId, reply) : null;\n  const ownerMessage = decision.intent === 'order'\n    ? ownerText({\n      customer_name: inbound.name,\n      customer_wa: inbound.waId,\n      language: language,\n      items: summary,\n      total_rm: total,\n      raw_message: text,\n    })\n    : '';\n\n  return emptyDecision(Object.assign(base, {\n    intent: decision.intent,\n    language: language,\n    reply: reply,\n    raw_message: text,\n    items: summary,\n    total_rm: total,\n    whatsappBody: customerBody,\n    ownerBody: ownerMessage ? buildTextMessage(ownerWa, ownerMessage) : null,\n    llmUrl: opts.openAiBaseUrl || 'https://api.openai.com/v1/chat/completions',\n    llmBody: {\n      model: opts.openAiModel || 'replace-with-your-model',\n      temperature: 0.2,\n      messages: [\n        { role: 'system', content: systemPrompt },\n        { role: 'user', content: text },\n      ],\n    },\n    systemPrompt: systemPrompt,\n    fallbackReply: fallbackReply(language),\n  }));\n}\n\n/**\n * Meta's webhook verification is a GET with hub.mode, hub.verify_token and\n * hub.challenge. The response body must be the challenge, nothing else.\n * Query parsers sometimes leave the dots in the key (\"hub.mode\") and\n * sometimes nest them. Accept both.\n */\nfunction checkVerify(query, expectedToken) {\n  const q = query || {};\n  const nested = q.hub && typeof q.hub === 'object' ? q.hub : {};\n  const mode = q['hub.mode'] || nested.mode || '';\n  const token = q['hub.verify_token'] || nested.verify_token || '';\n  const challenge = q['hub.challenge'] || nested.challenge || '';\n  const expected = String(expectedToken || '');\n  const ok = mode === 'subscribe' && expected.length > 0 && String(token) === expected && String(challenge).length > 0;\n  return {\n    ok: ok ? 'yes' : 'no',\n    challenge: ok ? String(challenge) : '',\n  };\n}\n\n/**\n * Pull the assistant text out of an OpenAI-compatible chat completion.\n * Returns '' when the call failed or the shape is unexpected, so the\n * workflow can send the canned fallback instead of an empty bubble.\n */\nfunction readLlmContent(httpJson) {\n  if (!httpJson || typeof httpJson !== 'object') return '';\n  if (httpJson.error) return '';\n  const choice = httpJson.choices && httpJson.choices[0];\n  const message = choice && choice.message;\n  const content = message && message.content;\n  if (typeof content !== 'string') return '';\n  const trimmed = content.trim();\n  if (!trimmed) return '';\n  return trimmed.slice(0, 3500);\n}\n\nconst original = $('Understand message').first().json;\nconst httpResult = $input.first().json;\nconst answer = readLlmContent(httpResult) || original.fallbackReply || fallbackReply(original.language);\nconst whatsappBody = buildTextMessage(original.waId || original.customer_wa, answer);\nreturn [{ json: Object.assign({}, original, { reply: answer, whatsappBody: whatsappBody }) }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1460,
+        580
+      ],
+      "id": "11111111-1111-4111-8111-111111111117",
+      "name": "Read LLM answer",
+      "notes": "Uses the model text when the call worked, otherwise the canned fallback in the customer's language.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.graphUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.WHATSAPP_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.whatsappBody) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        580
+      ],
+      "id": "11111111-1111-4111-8111-111111111118",
+      "name": "Send AI reply",
+      "notes": "Sends the grounded answer, or the fallback if the model call failed.",
+      "notesInFlow": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1160,
+        760
+      ],
+      "id": "11111111-1111-4111-8111-111111111119",
+      "name": "Ignore",
+      "notes": "Delivery statuses and other events with no customer text. Meta already received HTTP 200.",
+      "notesInFlow": true
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "WhatsApp verify": {
+      "main": [
+        [
+          {
+            "node": "Check verify token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check verify token": {
+      "main": [
+        [
+          {
+            "node": "Verify token ok?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify token ok?": {
+      "main": [
+        [
+          {
+            "node": "Reply challenge",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply forbidden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp inbound": {
+      "main": [
+        [
+          {
+            "node": "Acknowledge webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Acknowledge webhook": {
+      "main": [
+        [
+          {
+            "node": "Understand message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Understand message": {
+      "main": [
+        [
+          {
+            "node": "Route intent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route intent": {
+      "main": [
+        [
+          {
+            "node": "Send FAQ reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send order confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ask LLM",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ignore",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send order confirmation": {
+      "main": [
+        [
+          {
+            "node": "Log order",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log order": {
+      "main": [
+        [
+          {
+            "node": "Owner configured?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Owner configured?": {
+      "main": [
+        [
+          {
+            "node": "Alert owner",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Skip owner alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask LLM": {
+      "main": [
+        [
+          {
+            "node": "Read LLM answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read LLM answer": {
+      "main": [
+        [
+          {
+            "node": "Send AI reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kuala_Lumpur"
+  },
+  "tags": []
+}

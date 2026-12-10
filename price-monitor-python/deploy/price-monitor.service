@@ -1,0 +1,10 @@
+[Unit]
+Description=Check product prices and alert on drops
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/price-monitor-python
+EnvironmentFile=/opt/price-monitor-python/.env
+ExecStart=/opt/price-monitor-python/.venv/bin/python -m price_monitor --config /opt/price-monitor-python/config.yaml

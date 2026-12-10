@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <style>
+      body { font-family: Arial, sans-serif; color: #1f3d36; margin: 16px; }
+      p { font-size: 13px; line-height: 1.45; }
+      label { display: block; font-size: 12px; margin: 12px 0 4px; }
+      select, button { font: inherit; }
+      button { background: #1f4e4a; color: #fff; border: 0; padding: 8px 14px; margin-top: 14px; }
+      #msg { min-height: 1.2em; font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <p>
+      This replaces columns A–J on the Orders tab. Calculated columns are kept.
+      Choose Shopee or TikTok Shop when the file has no platform column.
+      The normalised sample uses order_id, date, platform, sku, product_name,
+      qty, line_sales, voucher, shipping_fee and status.
+    </p>
+    <label for="platform">Platform if the file does not say</label>
+    <select id="platform">
+      <option>Normalised</option>
+      <option>Shopee</option>
+      <option>TikTok Shop</option>
+    </select>
+    <label for="file">CSV file</label>
+    <input id="file" type="file" accept=".csv,text/csv">
+    <div>
+      <button type="button" onclick="run()">Import</button>
+    </div>
+    <p id="msg"></p>
+    <script>
+      function run() {
+        var file = document.getElementById('file').files[0];
+        var msg = document.getElementById('msg');
+        if (!file) {
+          msg.textContent = 'Choose a CSV file first.';
+          return;
+        }
+        msg.textContent = 'Importing…';
+        var reader = new FileReader();
+        reader.onload = function () {
+          google.script.run
+            .withSuccessHandler(function (count) {
+              msg.textContent = 'Imported ' + count + ' rows.';
+            })
+            .withFailureHandler(function (error) {
+              msg.textContent = error.message;
+            })
+            .importCsvText(reader.result, document.getElementById('platform').value);
+        };
+        reader.readAsText(file);
+      }
+    </script>
+  </body>
+</html>

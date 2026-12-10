@@ -1,0 +1,3 @@
+Order ID,Order Creation Date,SKU Reference No.,Product Name,Quantity,Deal Price,Seller Voucher,Shipping Fee Paid by Seller,Order Status
+RK-2001,2026-12-01 09:15,RK-CANDLE-01,Soy Candle 180g,1,29.00,0,4.20,Completed
+RK-2002,2026-12-03 18:02,RK-MUG-03,"Stoneware Mug, blue",2,64.00,0,5.00,Cancelled

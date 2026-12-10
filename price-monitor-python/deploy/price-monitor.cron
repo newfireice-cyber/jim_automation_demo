@@ -1,0 +1,3 @@
+# Hourly price check. Replace the path, then install with: crontab -e
+# The script loads .env itself from the config file's directory.
+0 * * * * cd /opt/price-monitor-python && .venv/bin/python -m price_monitor --config /opt/price-monitor-python/config.yaml >> /var/log/price-monitor.log 2>&1

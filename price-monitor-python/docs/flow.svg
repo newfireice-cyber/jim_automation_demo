@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="200" viewBox="0 0 920 200" role="img" aria-labelledby="title desc">
+  <title id="title">Price monitor flow</title>
+  <desc id="desc">A schedule runs the script, which reads each product with its own selector, stores the price, and alerts Telegram on a drop.</desc>
+  <rect width="920" height="200" fill="#f7f6f3"/>
+  <text x="24" y="36" font-family="Georgia, serif" font-size="18" fill="#1f3d36">Price monitor</text>
+  <g font-family="Arial, sans-serif" font-size="13" fill="#1f3d36">
+    <rect x="24" y="64" width="140" height="52" rx="8" fill="#ffffff" stroke="#1f4e4a"/>
+    <text x="94" y="94" text-anchor="middle">cron / timer</text>
+    <rect x="200" y="64" width="160" height="52" rx="8" fill="#1f4e4a"/>
+    <text x="280" y="86" text-anchor="middle" fill="#ffffff">Python</text>
+    <text x="280" y="104" text-anchor="middle" fill="#d7ebe6" font-size="11">selector per site</text>
+    <rect x="396" y="64" width="140" height="52" rx="8" fill="#ffffff" stroke="#1f4e4a"/>
+    <text x="466" y="94" text-anchor="middle">SQLite</text>
+    <rect x="572" y="64" width="160" height="52" rx="8" fill="#fff6d8" stroke="#8a6a22"/>
+    <text x="652" y="86" text-anchor="middle">Telegram</text>
+    <text x="652" y="104" text-anchor="middle" font-size="11" fill="#6b5420">threshold or % drop</text>
+  </g>
+  <g stroke="#1f4e4a" fill="none" stroke-width="1.5">
+    <path d="M164 90 H200"/>
+    <path d="M360 90 H396"/>
+    <path d="M536 90 H572"/>
+  </g>
+  <text x="24" y="164" font-family="Arial, sans-serif" font-size="12" fill="#5c6b66">Kedai Lampu Suria and Pasar Mini Harmoni are fictional. Tests read saved HTML.</text>
+</svg>

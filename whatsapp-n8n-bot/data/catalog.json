@@ -1,0 +1,83 @@
+{
+  "shop": {
+    "name": "Kedai Runcit Pak Ali",
+    "address": "18, Jalan Merdeka, Taman Sentosa, 43000 Kajang, Selangor",
+    "hours": {
+      "en": "Every day, 8:00am–9:00pm",
+      "ms": "Setiap hari, 8:00 pagi–9:00 malam",
+      "zh": "每天上午 8:00 至晚上 9:00"
+    }
+  },
+  "products": [
+    {
+      "sku": "RICE5",
+      "price": 28.9,
+      "name": {
+        "en": "Rambutan Brand Rice 5kg",
+        "ms": "Beras Cap Rambutan 5kg",
+        "zh": "红毛丹牌米 5公斤"
+      },
+      "aliases": ["beras", "rice", "红毛丹", "大米", "米"]
+    },
+    {
+      "sku": "OIL2",
+      "price": 16.5,
+      "name": {
+        "en": "Cooking Oil 2L",
+        "ms": "Minyak Masak 2L",
+        "zh": "食油 2升"
+      },
+      "aliases": ["minyak masak", "minyak", "cooking oil", "食油"]
+    },
+    {
+      "sku": "SUGAR1",
+      "price": 3.2,
+      "name": {
+        "en": "Sugar 1kg",
+        "ms": "Gula 1kg",
+        "zh": "砂糖 1公斤"
+      },
+      "aliases": ["gula", "sugar", "砂糖", "糖"]
+    },
+    {
+      "sku": "MILO1",
+      "price": 18.9,
+      "name": {
+        "en": "Milo 1kg",
+        "ms": "Milo 1kg",
+        "zh": "美禄 1公斤"
+      },
+      "aliases": ["milo", "美禄"]
+    },
+    {
+      "sku": "EGG10",
+      "price": 7.8,
+      "name": {
+        "en": "Grade A Eggs (10)",
+        "ms": "Telur Gred A (10 biji)",
+        "zh": "A级鸡蛋（10粒）"
+      },
+      "aliases": ["telur", "eggs", "egg", "鸡蛋"]
+    },
+    {
+      "sku": "MAGGI5",
+      "price": 6.5,
+      "name": {
+        "en": "Maggi Curry (5 packs)",
+        "ms": "Maggi Kari (5 bungkus)",
+        "zh": "咖喱美极面（5包）"
+      },
+      "aliases": ["maggi", "美极"]
+    },
+    {
+      "sku": "WATER6",
+      "price": 8.4,
+      "name": {
+        "en": "Mineral Water 1.5L (6 bottles)",
+        "ms": "Air Mineral 1.5L (6 botol)",
+        "zh": "矿泉水 1.5升（6瓶）"
+      },
+      "aliases": ["air mineral", "mineral water", "矿泉水"]
+    }
+  ]
+}

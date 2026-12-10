@@ -1,0 +1,10 @@
+[Unit]
+Description=Hourly price monitor
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+Unit=price-monitor.service
+
+[Install]
+WantedBy=timers.target

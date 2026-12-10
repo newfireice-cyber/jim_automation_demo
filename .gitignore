@@ -1,0 +1,14 @@
+.env
+**/.env
+!**/.env.example
+**/.venv/
+**/__pycache__/
+**/*.pyc
+**/.clasp.json
+**/*.sqlite
+**/*.sqlite3
+price-monitor-python/data/
+seller-profit-tracker/tests/.tmp-*
+whatsapp-n8n-bot/test/.tmp-*
+node_modules/
+.DS_Store

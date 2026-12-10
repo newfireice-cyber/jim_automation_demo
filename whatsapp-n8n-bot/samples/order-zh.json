@@ -1,0 +1,35 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "WHATSAPP_BUSINESS_ACCOUNT_ID",
+      "changes": [
+        {
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": {
+              "display_phone_number": "60000000099",
+              "phone_number_id": "PHONE_NUMBER_ID"
+            },
+            "contacts": [
+              {
+                "profile": { "name": "Lim Wei Jian" },
+                "wa_id": "60000000021"
+              }
+            ],
+            "messages": [
+              {
+                "from": "60000000021",
+                "id": "wamid.DEMO_ORDER_ZH",
+                "timestamp": "1765332000",
+                "text": { "body": "我要2包米和1瓶食油" },
+                "type": "text"
+              }
+            ]
+          },
+          "field": "messages"
+        }
+      ]
+    }
+  ]
+}
